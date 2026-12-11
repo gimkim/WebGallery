@@ -30,3 +30,5 @@ Each worklog should include:
 - Do not silently edit old entries or use one rolling log file.
 - If an older entry is wrong, create a new timestamped correction that links to or names the old entry.
 - Do not describe build, browser, UI, deployment, or release validation unless it was actually performed.
+
+- [Dependency security review](2026-12-11_162330_dependency-security-review.md) — advisory triage and runtime/dependency follow-ups.
