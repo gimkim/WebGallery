@@ -32,3 +32,5 @@ Each worklog should include:
 - Do not describe build, browser, UI, deployment, or release validation unless it was actually performed.
 
 - [Dependency security review](2026-12-11_162330_dependency-security-review.md) — advisory triage and runtime/dependency follow-ups.
+
+- [Dependency security update](2026-12-11_175641_dependency-security-update.md) — Identity, SQLite, and FFmpeg servicing.

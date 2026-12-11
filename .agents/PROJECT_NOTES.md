@@ -183,3 +183,4 @@ This is the detailed companion to `../AGENTS.md`. Add durable project concepts, 
 - For OneDrive, pin gallery files locally with **Always keep on this device** before depending on unattended IIS delivery.
 
 - Audit both WebGallery and ThumbService for image decoder updates. Verify license and build compatibility, then test normal thumbnail formats, shared-folder authorization, and bounded decoding. See the [security review](../worklog/2026-12-11_162330_dependency-security-review.md).
+- The December dependency update selects native SQLite 3.55.0 explicitly for both Windows and Linux. The Windows NAS uses shared FFmpeg and FFprobe 9.1. ImageSharp 3.2 and 4 require a build-time Six Labors license key. The user deferred the ImageSharp update while a key is unavailable. See the [maintenance worklog](../worklog/2026-12-11_175641_dependency-security-update.md).
