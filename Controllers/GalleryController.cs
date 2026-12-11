@@ -25,6 +25,7 @@ public sealed class GalleryController(
     MediaService media,
     ShareAuditService shareAudit,
     InvalidShareTokenLimiter invalidShareTokenLimiter,
+    AccountFolderShares accountShares,
     IOptions<GalleryOptions> options) : Controller
 {
     private static readonly FileExtensionContentTypeProvider ContentTypes = new();
@@ -84,6 +85,19 @@ public sealed class GalleryController(
               catch (ArgumentException) { return BadRequest(); }
         }
         return await RenderAsync(owner, path, order.Sort, order.Direction, "private", null, "", canManage: true, focus, null, null);
+    }
+
+    [Authorize]
+    [HttpGet]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<IActionResult> SharedFolder(string? token, string? path, string? sort, string? dir, string? focus)
+    {
+        var share = await accountShares.FindAsync(token, userManager.GetUserId(User));
+        if (share?.Root.Owner is not { } owner) return NotFound();
+        var folder = path ?? share.FolderPath;
+        if (ResolveAccountSharePath(share, folder, requireFile: false) is null) return NotFound();
+        return await RenderAsync(owner, folder, NormalizeSort(sort) ?? "name", NormalizeDirection(dir) ?? "asc",
+            "account", share.Id, share.FolderPath, false, focus, null, null, canEditSharedFolder: share.CanEdit);
     }
 
     [AllowAnonymous]
@@ -250,11 +264,17 @@ public sealed class GalleryController(
     }
 
     [AllowAnonymous]
-    public async Task<IActionResult> Thumbnail(string mode, string? userName, string? token, string path, string? stamp, CancellationToken cancellationToken, string? v = null, bool medium = false)
+    public async Task<IActionResult> Thumbnail(string mode, string? userName, string? token, string path, string? stamp, CancellationToken cancellationToken, string? v = null, bool medium = false, bool folderCover = false)
     {
-        var access = await ResolveAccessAsync(mode, userName, token, path, requireFile: true);
+        if (folderCover && !string.Equals(mode, "account", StringComparison.OrdinalIgnoreCase)) return NotFound();
+        var access = await ResolveAccessAsync(mode, userName, token, path, requireFile: !folderCover);
+        if (folderCover && access is { } folder) {
+            var cover = FileSystemService.GetFolderCoverImages(FullPath(folder), folder.Path, count: 1).FirstOrDefault();
+            if (cover is null) return NoContent();
+            access = await ResolveAccessAsync(mode, userName, token, cover.RelativePath, requireFile: true);
+        }
         if (access is null) return NotFound();
-        var fullPath = files.ResolvePath(access.Value.Owner, access.Value.Path);
+        var fullPath = FullPath(access.Value);
         if (!FileSystemService.HasThumbnail(Path.GetExtension(fullPath))) return NotFound();
         try
         {
@@ -267,6 +287,7 @@ public sealed class GalleryController(
                 : "private, max-age=31536000, immutable";
             return PhysicalFile(cacheFile, "image/webp", enableRangeProcessing: true);
         }
+        catch (ThumbnailFailedPendingException ex) { Response.Headers.CacheControl = "no-store"; return UnprocessableEntity(new { error=ex.Message }); }
         catch (VideoThumbnailException ex) { Response.Headers.CacheControl = "no-store"; return UnprocessableEntity(new { error=ex.Message }); }
         catch (MediumThumbnailUnavailableException) { Response.Headers.CacheControl = "no-store"; return NoContent(); }
         catch (RemoteThumbnailRejectedException) { Response.Headers.CacheControl = "no-store"; return StatusCode(StatusCodes.Status422UnprocessableEntity); }
@@ -288,7 +309,7 @@ public sealed class GalleryController(
     {
         var access = await ResolveAccessAsync(mode, userName, token, path, requireFile: true);
         if (access is null) return NotFound();
-        var fullPath = files.ResolvePath(access.Value.Owner, access.Value.Path);
+        var fullPath = FullPath(access.Value);
         if (!FileSystemService.IsImage(Path.GetExtension(fullPath))) return NotFound();
         if (RawPreview.IsRaw(fullPath)) {
             try {
@@ -334,7 +355,7 @@ public sealed class GalleryController(
     {
         var access = await ResolveAccessAsync(mode, userName, token, path, requireFile: true);
         if (access is null) return NotFound();
-        var fullPath = files.ResolvePath(access.Value.Owner, access.Value.Path);
+        var fullPath = FullPath(access.Value);
         if (!FileSystemService.IsImage(Path.GetExtension(fullPath))) return NotFound();
         Response.Headers.CacheControl = "private, no-store";
         try
@@ -462,7 +483,7 @@ public sealed class GalleryController(
 
         var access = await ResolveAccessAsync("share", null, token, path, requireFile: true);
         if (access?.ShareLink is null) return NotFound();
-        var fullPath = files.ResolvePath(access.Value.Owner, access.Value.Path);
+        var fullPath = FullPath(access.Value);
         if (!FileSystemService.IsImage(Path.GetExtension(fullPath))) return NotFound();
         await shareAudit.RecordAsync(access.Value.ShareLink, ShareAuditEventTypes.View, access.Value.Path);
         return NoContent();
@@ -473,7 +494,7 @@ public sealed class GalleryController(
     {
         var access = await ResolveAccessAsync(mode, userName, token, path, requireFile: true);
         if (access is null) return NotFound();
-        var fullPath = files.ResolvePath(access.Value.Owner, access.Value.Path);
+        var fullPath = FullPath(access.Value);
         if (access.Value.ShareLink is not null)
             await shareAudit.RecordAsync(access.Value.ShareLink, ShareAuditEventTypes.DownloadFile, access.Value.Path);
         return PhysicalFile(fullPath, GetContentType(fullPath), Path.GetFileName(fullPath), enableRangeProcessing: true);
@@ -513,7 +534,7 @@ public sealed class GalleryController(
         }
         var access = await ResolveAccessAsync(mode, userName, token, path ?? "", requireFile: false);
         if (access is null) { Response.StatusCode = StatusCodes.Status404NotFound; return; }
-        var folderPath = files.ResolvePath(access.Value.Owner, access.Value.Path);
+        var folderPath = FullPath(access.Value);
         if (!Directory.Exists(folderPath)) { Response.StatusCode = StatusCodes.Status404NotFound; return; }
 
         var downloadName = string.IsNullOrEmpty(access.Value.Path) ? access.Value.Owner.UserName ?? "gallery" : new DirectoryInfo(folderPath).Name;
@@ -547,7 +568,7 @@ public sealed class GalleryController(
                 folderAccess = new ResolvedAccess(first.Value.Owner,first.Value.ShareLink.RelativePath,first.Value.ShareLink);
         }
         if (folderAccess is null) return NotFound();
-        var folderPath = files.ResolvePath(folderAccess.Value.Owner, folderAccess.Value.Path);
+        var folderPath = FullPath(folderAccess.Value);
         var normalizedFolderPath = Path.GetFullPath(folderPath).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         var resolvedFiles = new List<string>(selected.Count);
         var resolvedRelativePaths = new List<string>(selected.Count);
@@ -556,7 +577,7 @@ public sealed class GalleryController(
         {
             var access = await ResolveAccessAsync(mode, userName, token, path, requireFile: true);
             if (access is null || access.Value.Owner.Id != folderAccess.Value.Owner.Id) return NotFound();
-            var fullPath = files.ResolvePath(access.Value.Owner, access.Value.Path);
+            var fullPath = FullPath(access.Value);
             var parentPath = Path.GetFullPath(Path.GetDirectoryName(fullPath)!).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
             if (!FileSystemService.PathsEqual(parentPath, normalizedFolderPath)) return NotFound();
             resolvedFiles.Add(fullPath);
@@ -592,7 +613,8 @@ public sealed class GalleryController(
         string? focus,
         int? initialItemsPerRow,
         string? initialViewMode,
-        GalleryCollection? collection = null)
+        GalleryCollection? collection = null,
+        bool canEditSharedFolder = false)
     {
         try
         {
@@ -627,7 +649,7 @@ public sealed class GalleryController(
             var normalizedPath = FileSystemService.ToLogicalPath(normalized);
             var parentPath = FileSystemService.GetParent(normalized);
             if (mode == "private" && parentPath == "") parentPath = null;
-            if (mode == "share" && FileSystemService.PathsEqual(normalizedPath, normalizedShareRoot))
+            if (mode is "share" or "account" && FileSystemService.PathsEqual(normalizedPath, normalizedShareRoot))
             {
                 parentPath = collection is null ? null : "";
             }
@@ -643,8 +665,9 @@ public sealed class GalleryController(
                 BrowseMode = mode,
                 ShareToken = token,
                 ShareRootPath = normalizedShareRoot,
-                ShareRootName = mode == "share" ? files.GetPathDisplayName(owner, normalizedShareRoot) : null,
+                ShareRootName = mode is "share" or "account" ? files.GetPathDisplayName(owner, normalizedShareRoot) : null,
                 CanManage = canManage,
+                CanEditSharedFolder = canEditSharedFolder,
                 FocusPath = NormalizeFocusPath(focus),
                 DefaultItemsPerRow = initialItemsPerRow ?? options.Value.DefaultItemsPerRow,
                 InitialItemsPerRow = initialItemsPerRow,
@@ -809,6 +832,16 @@ public sealed class GalleryController(
 
     private async Task<ResolvedAccess?> ResolveAccessAsync(string mode, string? userName, string? token, string path, bool requireFile)
     {
+        if (string.Equals(mode, "account", StringComparison.OrdinalIgnoreCase)) {
+            Response.OnStarting(() => {
+                Response.Headers.CacheControl = "no-store";
+                return Task.CompletedTask;
+            });
+            var grant = await accountShares.FindAsync(token, userManager.GetUserId(User));
+            if (grant?.Root.Owner is not { } grantOwner || ResolveAccountSharePath(grant, path, requireFile) is not { } physical)
+                return null;
+            return new ResolvedAccess(grantOwner, path, null, physical);
+        }
         ApplicationUser? owner;
         ShareLink? shareLink = null;
         var normalized = files.NormalizeRelativePath(path);
@@ -851,11 +884,24 @@ public sealed class GalleryController(
         return new ResolvedAccess(owner, normalized, shareLink);
     }
 
+    private static string? ResolveAccountSharePath(AccountFolderShare share, string? path, bool requireFile)
+    {
+        if (string.IsNullOrEmpty(path)) return null;
+        if (requireFile && FileSystemService.PathsEqual(path, share.FolderPath)) return null;
+        try {
+            var physical = AccountFolderShares.Resolve(share, path, directory: !requireFile);
+            return !requireFile || System.IO.File.Exists(physical) ? physical : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException) {
+            return null;
+        }
+    }
+
     private async Task<ResolvedVideoAccess?> ResolveVideoAccessAsync(string mode, string? userName, string? token, string path)
     {
         var access = await ResolveAccessAsync(mode, userName, token, path, requireFile: true);
         if (access is null) return null;
-        var fullPath = files.ResolvePath(access.Value.Owner, access.Value.Path);
+        var fullPath = FullPath(access.Value);
         return FileSystemService.IsVideo(Path.GetExtension(fullPath))
             ? new ResolvedVideoAccess(access.Value, fullPath)
             : null;
@@ -870,7 +916,8 @@ public sealed class GalleryController(
     private static string CreateToken() => Convert.ToHexString(RandomNumberGenerator.GetBytes(24)).ToLowerInvariant();
     private static bool IsShareTokenFormatValid(string? token) => token is { Length: 48 } && token.All(Uri.IsHexDigit);
 
-    private readonly record struct ResolvedAccess(ApplicationUser Owner, string Path, ShareLink? ShareLink);
+    private string FullPath(ResolvedAccess access) => access.PhysicalPath ?? files.ResolvePath(access.Owner, access.Path);
+    private readonly record struct ResolvedAccess(ApplicationUser Owner, string Path, ShareLink? ShareLink, string? PhysicalPath = null);
     private readonly record struct ResolvedVideoAccess(ResolvedAccess Access, string FullPath);
 
     private static GalleryCollectionFolder? FindCollectionRoot(GalleryCollection collection, string requestedPath) =>

@@ -9,6 +9,7 @@ public sealed class GalleryDbContext(DbContextOptions<GalleryDbContext> options)
 {
     public DbSet<FolderRule> FolderRules => Set<FolderRule>();
     public DbSet<ShareLink> ShareLinks => Set<ShareLink>();
+    public DbSet<AccountFolderShare> AccountFolderShares => Set<AccountFolderShare>();
     public DbSet<AppSetting> AppSettings => Set<AppSetting>();
     public DbSet<FolderBrowsePreference> FolderBrowsePreferences => Set<FolderBrowsePreference>();
     public DbSet<GalleryCollection> Collections => Set<GalleryCollection>();
@@ -21,6 +22,9 @@ public sealed class GalleryDbContext(DbContextOptions<GalleryDbContext> options)
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
+        builder.Entity<AccountFolderShare>().HasOne(x => x.Root).WithMany().HasForeignKey(x => x.RootId).OnDelete(DeleteBehavior.Cascade);
+        builder.Entity<AccountFolderShare>().HasOne(x => x.Recipient).WithMany().HasForeignKey(x => x.RecipientId).OnDelete(DeleteBehavior.Cascade);
+        builder.Entity<AccountFolderShare>().HasIndex(x => new { x.RecipientId, x.RootId, x.FolderKey }).IsUnique();
         builder.Entity<FolderBrowsePreference>().HasKey(x => new { x.OwnerId, x.FolderKey });
         builder.Entity<FolderBrowsePreference>().HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.OwnerId).OnDelete(DeleteBehavior.Cascade);
         builder.Entity<GalleryIndexEntry>().HasKey(x => new { x.RootId, x.PathKey });

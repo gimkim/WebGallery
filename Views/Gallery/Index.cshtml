@@ -6,6 +6,7 @@
     string BrowseUrl(string path, string? sort = null, string? dir = null, string? focus = null) => Model.BrowseMode switch
     {
         "share" => Url.Action("Share", new { token = Model.ShareToken, path, sort = sort ?? Model.Sort, dir = dir ?? Model.Direction, focus })!,
+        "account" => Url.Action("SharedFolder", new { token = Model.ShareToken, path, sort = sort ?? Model.Sort, dir = dir ?? Model.Direction, focus })!,
         _ => Url.Action("Index", new { path, sort, dir, focus })!
     };
     string AssetUrl(string action, string path) => Url.Action(action, new { mode = Model.BrowseMode, userName = Model.OwnerUserName, token = Model.ShareToken, path })!;
@@ -21,7 +22,7 @@
         return BrowseUrl(Model.Path, column, next);
     }
     var hasFiles = Model.TotalItems > 0 || Model.Items.Any(item => !item.IsDirectory);
-    var isSharedView = Model.BrowseMode == "share";
+    var isSharedView = Model.BrowseMode is "share" or "account";
     var breadcrumbRootPath = isSharedView ? Model.ShareRootPath : "";
     var breadcrumbRootName = isSharedView
         ? (Model.ShareRootName ?? (string.IsNullOrEmpty(Model.ShareRootPath) ? Model.Title : Model.ShareRootPath.Split('/').Last()))
@@ -66,9 +67,13 @@
         }
     }
 }
-<section class="gallery-heading">
+<section class="gallery-heading" data-account-share="@(Model.BrowseMode == "account" ? Model.ShareToken : null)">
     <div class="gallery-location">
         <div class="gallery-summary" aria-label="Folder contents">
+            @if (Model.BrowseMode == "account")
+            {
+                <span>Shared by @Model.Title · @(Model.CanEditSharedFolder ? "Edit" : "Read-only")</span>
+            }
             @if (Model.PageCount > 1) { <span>@Model.TotalItems.ToString("N0") items total · counts below are the initial loaded items</span> }
             <span>@folderCount folder@(folderCount == 1 ? "" : "s")</span>
             <span>@imageCount image@(imageCount == 1 ? "" : "s")</span>
@@ -92,6 +97,7 @@
         <div>
             <div class="eyebrow">SHARE LINKS</div>
             <h2 id="share-modal-title">Share @breadcrumbItems.LastOrDefault().Name</h2>
+            <a class="button compact" asp-controller="SharedFolders" asp-action="Create" asp-route-path="@Model.Path">Share folders with users</a>
         </div>
         <div class="access-help">
             <p>Every folder is private. Anyone with a share link can access only this folder and its subfolders.</p>
@@ -226,9 +232,9 @@
         </div>
     </div>
     <div class="sticky-folder-actions">
-@if (Model.CanManage && !Model.IsVirtualRoot && !Model.IsFileShare && !Model.IsSelectionShare)
+@if ((Model.CanManage || Model.CanEditSharedFolder) && !Model.IsVirtualRoot && !Model.IsFileShare && !Model.IsSelectionShare)
 {
-    <section class="file-write-tools" data-write-path="@Model.Path" data-write-owner="@User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value">
+    <section class="file-write-tools" data-write-path="@Model.Path" data-write-owner="@User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value" data-write-share-id="@(Model.CanEditSharedFolder ? Model.ShareToken : null)">
         @Html.AntiForgeryToken()
         <button type="button" class="button compact" data-file-action="create">Create folder here</button>
         <button type="button" class="button compact" data-file-action="upload">Upload to this folder</button>
@@ -249,7 +255,7 @@
         <strong><span id="selected-count">0</span> selected</strong>
         <label class="select-all"><input id="select-all" type="checkbox" /> Select visible</label>
         <button id="clear-selection" class="button compact" type="button">Clear</button>
-        @if (Model.CanManage) { <button type="button" data-file-action="move">Move to…</button> }
+        @if (Model.CanManage || Model.CanEditSharedFolder) { <button type="button" data-file-action="move">Move to…</button> }
         @if (Model.CanManage) { <button id="share-selected-file" class="button compact" type="submit" formaction="@Url.Action("CreateFileShare")" hidden>Share selected</button> }
         <button id="download-selected" class="selected-download download-button" type="submit" disabled><svg class="download-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 5-5m-5 5-5-5M5 19h14" /></svg><span>Download selected</span></button>
     </div>

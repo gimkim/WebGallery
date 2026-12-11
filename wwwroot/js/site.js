@@ -125,8 +125,9 @@ window.GalleryPages.mounts.push(scope => {
   const mobileSortSelect = document.querySelector('[data-mobile-sort]');
   const mobileViewToggle = document.querySelector('[data-mobile-view-toggle]');
   const mobileToolbarToggle = document.querySelector('[data-mobile-toolbar-toggle]');
-  const savedView = gallery?.dataset.initialView || localStorage.getItem('gim-gallery-view') || 'grid';
-  const savedColumns = Number(gallery?.dataset.initialColumns || localStorage.getItem('gim-gallery-columns'));
+  const preferencePrefix = gallery?.dataset.galleryPreferences ? `gim-${gallery.dataset.galleryPreferences}` : 'gim-gallery';
+  const savedView = gallery?.dataset.initialView || localStorage.getItem(`${preferencePrefix}-view`) || 'grid';
+  const savedColumns = Number(gallery?.dataset.initialColumns || localStorage.getItem(`${preferencePrefix}-columns`));
 
   collectionFolderGrids.forEach(grid => {
     const defaultColumns = Number(grid.dataset.defaultColumns) || 8;
@@ -174,7 +175,7 @@ window.GalleryPages.mounts.push(scope => {
       mobileViewToggle.setAttribute('aria-label', normalizedView === 'list' ? 'Switch to Grid view' : 'Switch to List view');
       mobileViewToggle.title = normalizedView === 'list' ? 'Switch to Grid view' : 'Switch to List view';
     }
-    localStorage.setItem('gim-gallery-view', normalizedView);
+    localStorage.setItem(`${preferencePrefix}-view`, normalizedView);
   }
   viewButtons.forEach(button => button.addEventListener('click', () => setView(button.dataset.view)));
   mobileViewToggle?.addEventListener('click', () => setView(gallery?.classList.contains('list-view') ? 'grid' : 'list'));
@@ -192,7 +193,7 @@ window.GalleryPages.mounts.push(scope => {
         const nextValue = Number(columns.value) + Number(button.dataset.densityStep || 0);
         button.disabled = nextValue < Number(columns.min) || nextValue > Number(columns.max);
       });
-      localStorage.setItem('gim-gallery-columns', columns.value);
+      localStorage.setItem(`${preferencePrefix}-columns`, columns.value);
       scheduleCollectionLayout();
     };
     columns.addEventListener('input', updateColumns);
@@ -590,9 +591,14 @@ window.GalleryPages.mounts.push(scope => {
         error.status = response.status;
         throw error;
       }
-      return response.blob();
+      return response.status === 204 ? null : response.blob();
     }).then(blob => {
       if (!state.visible || controller.signal.aborted) return;
+      if (!blob) {
+        state.loaded = true;
+        host?.classList.remove('thumbnail-loading');
+        return;
+      }
       assignThumbnailBlob(image, state, blob);
     }).catch(error => {
       if (error.name === 'AbortError') return;
@@ -799,6 +805,28 @@ window.GalleryPages.mounts.push(scope => {
   const filterEmpty = document.querySelector('#gallery-filter-empty');
   const clearGalleryFilter = document.querySelector('#clear-gallery-filter');
   const filterableCards = [...(gallery?.querySelectorAll('[data-item-kind]') || [])];
+  const sharedSort = document.querySelector('[data-shared-folder-sort]');
+  if (sharedSort && gallery?.hasAttribute('data-shared-folder-list')) {
+    const sortKey = `${preferencePrefix}-sort`;
+    const savedSort = localStorage.getItem(sortKey);
+    if ([...sharedSort.options].some(option => option.value === savedSort)) sharedSort.value = savedSort;
+    const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+    const sortSharedFolders = () => {
+      const [field, direction] = sharedSort.value.split('-');
+      const sign = direction === 'desc' ? -1 : 1;
+      filterableCards.sort((left, right) => sign * (
+        collator.compare(left.dataset[field], right.dataset[field]) ||
+        collator.compare(left.dataset.name, right.dataset.name)));
+      const ordered = document.createDocumentFragment();
+      filterableCards.forEach(card => ordered.append(card));
+      gallery.append(ordered);
+    };
+    sortSharedFolders();
+    sharedSort.addEventListener('change', () => {
+      sortSharedFolders();
+      localStorage.setItem(sortKey, sharedSort.value);
+    });
+  }
   const visibleFileSelects = () => fileSelects.filter(input => !input.closest('.gallery-card')?.hidden);
   function updateSelection() {
     const count = fileSelects.filter(input => input.checked).length;
@@ -841,7 +869,7 @@ window.GalleryPages.mounts.push(scope => {
     const kind = galleryTypeFilter?.value || 'all';
     let visibleCount = 0;
     filterableCards.forEach(card => {
-      const matchesName = !query || (card.dataset.name || '').toLocaleLowerCase().includes(query);
+      const matchesName = !query || (card.dataset.searchText || card.dataset.name || '').toLocaleLowerCase().includes(query);
       const matchesKind = kind === 'all' || card.dataset.itemKind === kind;
       card.hidden = !(matchesName && matchesKind);
       if (!card.hidden) visibleCount++;

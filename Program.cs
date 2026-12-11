@@ -92,6 +92,7 @@ if (reverseProxyOptions.Enabled)
 builder.Services.AddControllersWithViews(options => options.Filters.Add<PageApiFilter>());
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<FileSystemService>();
+builder.Services.AddScoped<AccountFolderShares>();
 builder.Services.AddSingleton<UploadSessions>();
 builder.Services.AddSingleton<IHostedService>(services => services.GetRequiredService<UploadSessions>());
 builder.Services.Configure<DataProtectionTokenProviderOptions>(options => options.TokenLifespan = TimeSpan.FromHours(1));

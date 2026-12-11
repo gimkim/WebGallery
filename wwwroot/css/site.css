@@ -2182,6 +2182,77 @@ img[data-thumbnail-src].thumbnail-loaded {
   width: 100%;
   margin-top: 4px;
 }
+.shared-folder-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.shared-folder-heading h1,
+.shared-folder-library > h2,
+.shared-folder-outgoing h2 {
+  margin: 0;
+}
+.shared-folder-library > h2 {
+  margin-block: 14px 5px;
+}
+.shared-folder-toolbar {
+  gap: 8px 12px;
+  margin: 8px 0 14px;
+  padding: 8px 0;
+}
+.shared-folder-toolbar .gallery-search {
+  flex: 1 1 235px;
+  min-width: min(100%, 180px);
+}
+.shared-folder-control select {
+  min-height: 38px;
+  padding: 0 10px;
+}
+.gallery-grid.shared-folder-grid:not(.list-view) {
+  --columns: 4;
+  --shared-folder-gap: 12px;
+  --shared-folder-width: calc((100% - (var(--columns) - 1) * var(--shared-folder-gap)) / var(--columns));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, max(140px, var(--shared-folder-width))), 1fr));
+  gap: var(--shared-folder-gap);
+}
+.shared-folder-grid .shared-folder-card .item-info {
+  grid-template-columns: minmax(0, 1fr);
+  align-content: center;
+}
+.shared-folder-grid .shared-folder-card .item-info strong {
+  font-size: .9rem;
+}
+.shared-folder-grid.list-view .shared-folder-card .item-info {
+  display: grid;
+}
+.shared-folder-outgoing {
+  margin-top: 24px;
+  padding: 16px;
+}
+@media (max-width: 520px) {
+  .shared-folder-toolbar .gallery-search { flex-basis: 100%; }
+  .shared-folder-grid:not(.list-view) { --shared-folder-gap: 8px; }
+}
+.shared-folder-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.shared-folder-cover {
+  position: relative;
+}
+.shared-folder-cover .thumbnail-slot {
+  position: absolute;
+  inset: 0;
+  background: transparent;
+}
+.shared-folder-cover .thumbnail-ready {
+  background: #14171c;
+}
+.shared-folder-cover .thumbnail-failed::before {
+  content: none;
+}
 .collection-density-toolbar {
   display: flex;
   justify-content: flex-end;

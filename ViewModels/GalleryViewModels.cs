@@ -31,6 +31,7 @@ public sealed class GalleryViewModel
     public string ShareRootPath { get; init; } = "";
     public string? ShareRootName { get; init; }
     public bool CanManage { get; init; }
+    public bool CanEditSharedFolder { get; init; }
     public string FocusPath { get; init; } = "";
     public int DefaultItemsPerRow { get; init; } = 8;
     public int? InitialItemsPerRow { get; init; }

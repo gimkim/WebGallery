@@ -26,6 +26,20 @@ public static class DatabaseInitializer
         await EnsureCollectionSchemaAsync(db);
         await EnsureShareTargetTypeAsync(db);
         await EnsureUserRootSchemaAsync(db);
+        await db.Database.ExecuteSqlRawAsync("""
+            CREATE TABLE IF NOT EXISTS AccountFolderShares (
+                Id TEXT NOT NULL PRIMARY KEY,
+                RootId INTEGER NOT NULL REFERENCES UserRoots(Id) ON DELETE CASCADE,
+                RootPhysicalPath TEXT NOT NULL,
+                FolderPath TEXT NOT NULL,
+                FolderKey TEXT NOT NULL,
+                RecipientId TEXT NOT NULL REFERENCES AspNetUsers(Id) ON DELETE CASCADE,
+                CanEdit INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS IX_AccountFolderShares_RootId ON AccountFolderShares(RootId);
+            CREATE UNIQUE INDEX IF NOT EXISTS IX_AccountFolderShares_RecipientId_RootId_FolderKey
+                ON AccountFolderShares(RecipientId, RootId, FolderKey);
+            """);
         if (await db.UserRoots.GroupBy(x => x.OwnerUserId).AnyAsync(x => x.Count() > 1))
             throw new InvalidOperationException("Single-root migration requires at most one root per user. No roots have been deleted.");
         await db.Database.ExecuteSqlRawAsync("CREATE UNIQUE INDEX IF NOT EXISTS IX_UserRoots_SingleOwner ON UserRoots(OwnerUserId)");

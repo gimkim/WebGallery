@@ -1,0 +1,35 @@
+@model CreateAccountFolderShareViewModel
+@{
+    ViewData["Title"] = "Share folders with users";
+}
+<section class="panel access-panel">
+    <h1>Share folders with users</h1>
+    <form asp-action="Create" method="post" data-account-folder-picker
+          data-folders-url="@Url.Action("Folders", "Files")" data-existing-url="@Url.Action("Existing")"
+          data-initial-folder="@Model.InitialPath">
+        <input type="hidden" name="path" value="@Model.InitialPath" />
+        <label>Account
+            <select name="recipientId" required>
+                <option value="">Choose an account</option>
+                @foreach (var account in Model.Recipients)
+                {
+                    <option value="@account.Id">@(string.IsNullOrWhiteSpace(account.DisplayName) ? account.UserName : $"{account.DisplayName} ({account.UserName})")</option>
+                }
+            </select>
+        </label>
+        <label>Permission
+            <select name="permission">
+                <option value="read">Read-only</option>
+                <option value="edit">Edit</option>
+            </select>
+        </label>
+        <p>Edit allows creating folders, uploading files, and moving items within the shared folder.</p>
+        <fieldset>
+            <legend>Folders to share</legend>
+            <div class="folder-tree" data-account-folder-tree></div>
+            <p role="status" data-account-folder-status>Loading folders…</p>
+        </fieldset>
+        <a class="button compact" asp-action="Index">Cancel</a>
+        <button type="submit" disabled>Share selected folders</button>
+    </form>
+</section>

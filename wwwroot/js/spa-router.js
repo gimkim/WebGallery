@@ -16,6 +16,7 @@
     return node?.outerHTML || '';
   }).join('');
   function remember(href, html, doc) {
+    if (doc.querySelector('[data-shared-folder-list]') || doc.querySelector('[data-account-share]')?.dataset.accountShare) return;
     if (!doc.querySelector('#gallery-items') || doc.querySelector('[data-viewer-auto-open="true"], [data-video-auto-open="true"]')) return;
     const root=doc.querySelector('[data-write-path]')?.dataset.writePath.split('/')[0];
     if(root)privateRoot=root;
@@ -86,7 +87,7 @@
     const url = new URL(href, location.href);
     if (url.origin !== location.origin || (url.pathname.toLowerCase() !== base.toLowerCase() && !url.pathname.toLowerCase().startsWith(base.toLowerCase() + '/'))) return false;
     const route = url.pathname.slice(base.length) || '/';
-    return /^\/(?:Gallery(?:\/(?:Index|Share))?|Collections(?:\/(?:Index|SelectFolders|ShareActivity))?|Admin(?:\/(?:Index|Logs))?|Account\/Login)?\/?$/i.test(route);
+    return /^\/(?:Gallery(?:\/(?:Index|Share|SharedFolder))?|SharedFolders(?:\/(?:Index|Create))?|Collections(?:\/(?:Index|SelectFolders|ShareActivity))?|Admin(?:\/(?:Index|Logs))?|Account\/Login)?\/?$/i.test(route);
   };
   const saveScroll = () => history.replaceState({ ...history.state, galleryScroll: [scrollX, scrollY] }, '', location.href);
   function finish() { clearInterval(clock); overlay.hidden = true; clearPlaceholders(); document.dispatchEvent(new Event('gallery:navigation-end')); }

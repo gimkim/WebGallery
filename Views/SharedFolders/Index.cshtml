@@ -1,0 +1,116 @@
+@model SharedFoldersViewModel
+@inject WebGallery.Services.ThumbnailQueueSettings ThumbnailSettings
+@{
+    ViewData["Title"] = "Shared Folders";
+    string FolderName(AccountFolderShare share) => share.FolderPath.Contains('/')
+        ? share.FolderPath.Split('/')[^1] : share.Root.Name;
+    string AccountName(ApplicationUser? account) => account?.DisplayName is { Length: > 0 } name
+        ? name : account?.UserName ?? "";
+}
+<section class="shared-folder-library" aria-labelledby="shared-folders-heading">
+    <header class="shared-folder-heading">
+        <h1 id="shared-folders-heading">Shared Folders</h1>
+        @if (Model.CanShare)
+        {
+            <a class="button compact" asp-action="Create">Share folders with users</a>
+        }
+    </header>
+    <h2>Shared with me</h2>
+    @if (Model.Incoming.Count == 0) { <p>No folders have been shared with you.</p> }
+    else
+    {
+        <div class="gallery-summary" aria-label="Shared folder count">
+            <span>@Model.Incoming.Count.ToString("N0") folders</span>
+            <span id="gallery-visible-summary" role="status" hidden></span>
+        </div>
+        <div class="gallery-toolbar shared-folder-toolbar" aria-label="Shared folder controls">
+            <label class="gallery-search">
+                <span class="sr-only">Search shared folders</span>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg>
+                <input id="gallery-search" type="search" placeholder="Search folders or owners…" autocomplete="off" />
+            </label>
+            <label class="shared-folder-control">
+                <span class="sr-only">Filter by permission</span>
+                <select id="gallery-type-filter">
+                    <option value="all">All permissions</option>
+                    <option value="read">Read-only</option>
+                    <option value="edit">Edit</option>
+                </select>
+            </label>
+            <label class="shared-folder-control">
+                <span class="sr-only">Sort shared folders</span>
+                <select data-shared-folder-sort>
+                    <option value="name-asc">Name ↑</option>
+                    <option value="name-desc">Name ↓</option>
+                    <option value="owner-asc">Shared by ↑</option>
+                    <option value="owner-desc">Shared by ↓</option>
+                </select>
+            </label>
+            <div class="columns-control" aria-label="Grid density">
+                <span class="columns-control-label">Density</span>
+                <button class="density-step" type="button" data-density-step="-1" aria-label="Show fewer items per row">−</button>
+                <input id="columns" type="range" min="2" max="10" value="4" aria-label="Items per row" />
+                <button class="density-step" type="button" data-density-step="1" aria-label="Show more items per row">+</button>
+                <output id="columns-value" for="columns">4</output>
+            </div>
+            <div class="segmented">
+                <button type="button" data-view="grid" class="active" aria-pressed="true">Grid</button>
+                <button type="button" data-view="list" aria-pressed="false">List</button>
+            </div>
+        </div>
+        <div id="gallery-items" class="gallery-grid shared-folder-grid" data-shared-folder-list data-gallery-preferences="shared-folders">
+            @foreach (var share in Model.Incoming)
+            {
+                var name = FolderName(share);
+                var owner = AccountName(share.Root.Owner);
+                var coverUrl = Url.Action("Thumbnail", "Gallery", new {
+                    mode = "account", token = share.Id, path = share.FolderPath, folderCover = true,
+                    v = ThumbnailSettings.CacheVersion
+                });
+                <a class="gallery-card shared-folder-card" asp-controller="Gallery" asp-action="SharedFolder" asp-route-token="@share.Id"
+                   data-name="@name" data-owner="@owner" data-search-text="@($"{name} {owner} {share.Root.Owner?.UserName}")"
+                   data-item-kind="@(share.CanEdit ? "edit" : "read")">
+                    <div class="media folder-media shared-folder-cover" aria-hidden="true">
+                        <span class="folder-shape"></span>
+                        <span class="thumbnail-slot">
+                            <img data-thumbnail-src="@coverUrl" alt="" decoding="async" />
+                        </span>
+                    </div>
+                    <div class="item-info">
+                        <strong title="@name">@name</strong>
+                        <small>Shared by @owner · @(share.CanEdit ? "Edit" : "Read-only")</small>
+                    </div>
+                </a>
+            }
+        </div>
+        <section id="gallery-filter-empty" class="empty-state gallery-filter-empty" hidden>
+            <div class="empty-icon" aria-hidden="true">?</div>
+            <h2>No matching folders</h2>
+            <p>Try a different search or permission filter.</p>
+            <button id="clear-gallery-filter" class="button compact" type="button">Clear filters</button>
+        </section>
+    }
+</section>
+<section class="panel shared-folder-outgoing">
+    <h2>Shared by me</h2>
+    @if (Model.Outgoing.Count == 0) { <p>You have not shared folders with other accounts.</p> }
+    @foreach (var share in Model.Outgoing)
+    {
+        <div class="share-entry">
+            <strong>@FolderName(share)</strong>
+            <small>@AccountName(share.Recipient) (@share.Recipient.UserName) · @(share.CanEdit ? "Edit" : "Read-only")</small>
+            @if (WebGallery.Services.AccountFolderShares.IsCurrentRoot(share))
+            {
+                <form asp-action="ChangePermission" method="post">
+                    <input type="hidden" name="id" value="@share.Id" />
+                    <input type="hidden" name="permission" value="@(share.CanEdit ? "read" : "edit")" />
+                    <button type="submit" class="button compact">Switch to @(share.CanEdit ? "Read-only" : "Edit")</button>
+                </form>
+            }
+            <form asp-action="Revoke" method="post" data-confirm="Remove this account's access to the folder?">
+                <input type="hidden" name="id" value="@share.Id" />
+                <button type="submit" class="danger-text">Remove access</button>
+            </form>
+        </div>
+    }
+</section>

@@ -469,6 +469,14 @@ public sealed class AdminController(
         return RedirectToAction(nameof(Index));
     }
 
+    [HttpPost, ValidateAntiForgeryToken]
+    public IActionResult RetryFailedThumbnails()
+    {
+        var count = galleryIndex.RetryFailedThumbnails();
+        TempData["Success"] = $"Retry queued for {count} failed thumbnail files. Background workers will process them when enabled.";
+        return RedirectToAction(nameof(Index));
+    }
+
     [HttpPost]
     [ValidateAntiForgeryToken]
     public IActionResult RefreshIndexFolder(int rootId, string? relativePath)

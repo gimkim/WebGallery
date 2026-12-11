@@ -36,10 +36,13 @@
     </header>
     @if (SignInManager.IsSignedIn(User))
     {
+        var sharedFoldersActive = ViewContext.RouteData.Values["controller"]?.ToString() == "SharedFolders" ||
+            ViewContext.RouteData.Values["action"]?.ToString() == "SharedFolder";
         <nav class="library-nav" aria-label="Library">
             <span class="library-caption">LIBRARY</span>
-            <a asp-controller="Gallery" asp-action="Index" class="@(ViewContext.RouteData.Values["controller"]?.ToString() == "Gallery" ? "active" : "")"><span aria-hidden="true">▧</span> Photos</a>
+            <a asp-controller="Gallery" asp-action="Index" class="@(!sharedFoldersActive && ViewContext.RouteData.Values["controller"]?.ToString() == "Gallery" ? "active" : "")"><span aria-hidden="true">▧</span> Photos</a>
             <a asp-controller="Collections" asp-action="Index" class="@(ViewContext.RouteData.Values["controller"]?.ToString() == "Collections" ? "active" : "")"><span aria-hidden="true">▤</span> Collections</a>
+            <a asp-controller="SharedFolders" asp-action="Index" class="@(sharedFoldersActive ? "active" : "")"><span aria-hidden="true">▣</span> Shared Folders</a>
             @if (User.IsInRole("Admin"))
             {
                 <a asp-controller="Admin" asp-action="Index" class="@(ViewContext.RouteData.Values["controller"]?.ToString() == "Admin" ? "active" : "")"><span aria-hidden="true">⚙</span> Management</a>
@@ -55,6 +58,7 @@
     <script src="~/js/site.js" asp-append-version="true"></script>
     <script src="~/js/video-player.js" asp-append-version="true"></script>
     <script src="~/js/gallery-stream.js" asp-append-version="true"></script>
+    <script src="~/js/account-folder-picker.js" asp-append-version="true"></script>
     <script src="~/js/spa-router.js" asp-append-version="true"></script>
     <script src="~/js/file-operations.js" asp-append-version="true"></script>
     @await RenderSectionAsync("Scripts", required: false)

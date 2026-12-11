@@ -41,6 +41,7 @@
 
 <section class="panel admin-section">
     <h2>File index</h2>
+    <form asp-action="RetryFailedThumbnails" method="post"><button type="submit">Retry failed</button><small>Failed small and medium thumbnails stay pending until retried here. Unsupported files will pause again if they fail. Existing thumbnails are kept.</small></form>
     <section class="indexing-progress" data-indexing-progress-url="@Url.Action("IndexingProgress")" aria-label="Indexing progress">
         <h3>Indexing progress</h3>
         <p data-index-folders>@GalleryIndex.Status</p>

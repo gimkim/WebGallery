@@ -40,6 +40,20 @@ public sealed class ThumbnailService
     }
 
     public async Task<string> GetOrCreateAsync(
+        string ownerId, string imagePath, ThumbnailPriority priority, CancellationToken cancellationToken, string? version = null, bool medium = false)
+    {
+        var fingerprint = new FileInfo(imagePath);
+        if (!fingerprint.Exists) throw new FileNotFoundException();
+        // Capture before decoding; a modified replacement must not inherit this failure.
+        _ = fingerprint.Length; _ = fingerprint.LastWriteTimeUtc;
+        try { return await GetOrCreateCoreAsync(ownerId, imagePath, priority, cancellationToken, version, medium); }
+        catch (Exception ex) when (ex is RawPreviewException or VideoThumbnailException or UnknownImageFormatException or InvalidImageContentException or IOException or RemoteThumbnailRejectedException) {
+            _index?.HoldFailedThumbnail(fingerprint, medium);
+            throw;
+        }
+    }
+
+    private async Task<string> GetOrCreateCoreAsync(
         string ownerId,
         string imagePath,
         ThumbnailPriority priority,
@@ -68,6 +82,7 @@ public sealed class ThumbnailService
         // Serving an existing WebP must not wait for SQLite's derived-index write lock.
         // The indexed background feed records readiness after its own cache-hit request.
         if (File.Exists(cacheFile)) return cacheFile;
+        if (_index?.ThumbnailFailed(info, medium) == true) throw new ThumbnailFailedPendingException();
         using var localPause = priority != ThumbnailPriority.Background ? _queue.SuspendBackground() : null;
         using var remotePause = priority != ThumbnailPriority.Background ? _remote?.SuspendBackground() : null;
         // A direct medium request also ensures its small rendition exists first.

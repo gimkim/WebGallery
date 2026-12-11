@@ -121,8 +121,8 @@ public sealed class GalleryIndexService(IServiceScopeFactory scopes, IOptions<Ga
                 var ext=extension[1..].ToUpperInvariant();
                 await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE GalleryIndexEntries SET IsImage=1 WHERE IsImage=0 AND IsDirectory=0 AND Extension={ext}");
             }
-            await db.Database.ExecuteSqlRawAsync("UPDATE GalleryIndexEntries SET RetryAfter=unixepoch()+30 WHERE RetryAfter>unixepoch()+30");
-            await db.Database.ExecuteSqlRawAsync("UPDATE GalleryIndexEntries SET MediumRetryAfter=unixepoch()+30 WHERE MediumRetryAfter>unixepoch()+30");
+            await db.Database.ExecuteSqlRawAsync("UPDATE GalleryIndexEntries SET RetryAfter=9223372036854775807 WHERE RetryAfter>0 AND RetryAfter<9223372036854775807");
+            await db.Database.ExecuteSqlRawAsync("UPDATE GalleryIndexEntries SET MediumRetryAfter=9223372036854775807 WHERE MediumRetryAfter>0 AND MediumRetryAfter<9223372036854775807");
         } finally { await db.Database.CloseConnectionAsync(); }
     }
 
@@ -362,8 +362,8 @@ public sealed class GalleryIndexService(IServiceScopeFactory scopes, IOptions<Ga
         {
             using var scope = scopes.CreateScope();
             var query = Db(scope).GalleryIndexEntries.Where(x => x.RootId == entry.RootId && x.PathKey == entry.PathKey && x.Size == entry.Size && x.ModifiedTicks == entry.ModifiedTicks);
-            if (medium) query.ExecuteUpdate(x => x.SetProperty(e => e.MediumRetryAfter, Now + 30));
-            else query.ExecuteUpdate(x => x.SetProperty(e => e.RetryAfter, Now + 30));
+            if (medium) query.ExecuteUpdate(x => x.SetProperty(e => e.MediumRetryAfter, long.MaxValue));
+            else query.ExecuteUpdate(x => x.SetProperty(e => e.RetryAfter, long.MaxValue));
             if (!medium) _smallProbe = null;
         }
     }
@@ -377,6 +377,30 @@ public sealed class GalleryIndexService(IServiceScopeFactory scopes, IOptions<Ga
         if (parent.Length > 0 && !Directory.Exists(Path.GetDirectoryName(entry.PhysicalKey)))
             Refresh(entry.RootId, FileSystemService.GetParent(parent) ?? "", true);
         // Refresh deliberately retains the last snapshot on unavailable mounts/access failures.
+    }
+
+    public bool ThumbnailFailed(FileInfo info, bool medium) {
+        using var scope = scopes.CreateScope();
+        var physical = OperatingSystem.IsWindows() ? info.FullName.ToUpperInvariant() : info.FullName;
+        return Db(scope).GalleryIndexEntries.Any(x => x.PhysicalKey == physical && x.Size == info.Length && x.ModifiedTicks == info.LastWriteTimeUtc.Ticks
+            && (medium ? x.MediumRetryAfter == long.MaxValue : x.RetryAfter == long.MaxValue));
+    }
+
+    public void HoldFailedThumbnail(FileInfo info, bool medium) {
+        using var scope = scopes.CreateScope();
+        var physical = OperatingSystem.IsWindows() ? info.FullName.ToUpperInvariant() : info.FullName;
+        var entries = Db(scope).GalleryIndexEntries.AsNoTracking().Where(x => x.PhysicalKey == physical && x.Size == info.Length && x.ModifiedTicks == info.LastWriteTimeUtc.Ticks).ToList();
+        foreach (var entry in entries) Defer(entry, medium);
+    }
+
+    public int RetryFailedThumbnails() {
+        lock (_write) {
+            using var scope = scopes.CreateScope();
+            var count = Db(scope).GalleryIndexEntries.Where(x => x.RetryAfter == long.MaxValue || x.MediumRetryAfter == long.MaxValue)
+                .ExecuteUpdate(x => x.SetProperty(e => e.RetryAfter, 0L).SetProperty(e => e.MediumRetryAfter, 0L));
+            _smallProbe = null;
+            return count;
+        }
     }
 
     private void SynchronizeRoots()

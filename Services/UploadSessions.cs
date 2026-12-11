@@ -17,6 +17,7 @@ public sealed class UploadSessions(IOptions<GalleryOptions> options, IWebHostEnv
     {
         public required string Id, Owner, Destination, Relative, RootPath, Temp;
         public required int RootId;
+        public string? ShareId;
         public required long Size;
         public long Offset;
         public bool Complete, Cancelled;
@@ -24,7 +25,7 @@ public sealed class UploadSessions(IOptions<GalleryOptions> options, IWebHostEnv
         public readonly SemaphoreSlim Gate = new(1, 1);
     }
     private readonly ConcurrentDictionary<string, Session> sessions = new();
-    public Session Start(string owner, UserRoot root, string destination, string relative, long size)
+    public Session Start(string owner, UserRoot root, string destination, string relative, long size, string? shareId = null)
     {
         lock (sessions) {
             if (sessions.Values.Count(s => s.Owner == owner && !s.Complete && !s.Cancelled) >= 20
@@ -35,7 +36,8 @@ public sealed class UploadSessions(IOptions<GalleryOptions> options, IWebHostEnv
             var folder = Path.Combine(Path.GetFullPath(options.Value.CachePath, environment.ContentRootPath), "upload-staging");
             Directory.CreateDirectory(folder);
             var session = new Session { Id=id, Owner=owner, RootId=root.Id, RootPath=root.PhysicalPath, Destination=destination,
-                Relative=WritePaths.Relative(relative), Size=size, Temp=Path.Combine(folder,"webgallery-upload-"+id + ".wg-upload-segment") };
+                Relative=WritePaths.Relative(relative), Size=size, ShareId=shareId,
+                Temp=Path.Combine(folder,"webgallery-upload-"+id + ".wg-upload-segment") };
             using (new FileStream(session.Temp, FileMode.CreateNew)) { }
             sessions[id] = session; return session;
         }

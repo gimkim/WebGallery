@@ -1,0 +1,9 @@
+# Bulk folder sharing and existing grants
+
+On 2026-11-06 at 00:40 Asia/Bangkok, removed the 100-folder selection limit and deployed the recipient-aware picker to Windows NAS.
+
+- Removed both application count caps. The share creation POST accepts repeated folder values beyond the standard form value count while retaining normal request body size limits. Existing grants are looked up by key.
+- When the owner chooses a recipient, the picker loads that recipient's active grants and checks and labels previously shared folders. Those checkboxes stay disabled and are omitted from the new grant submission. Folder trees use server-normalized keys. Duplicate create requests preserve active grants, and the owner can switch permission directly under Shared by me.
+- Changed Controllers/SharedFoldersController.cs, Controllers/FilesController.cs, Views/SharedFolders/Create.cshtml and Index.cshtml, wwwroot/js/account-folder-picker.js, tests/account-folder-share-browser.cjs, and AGENTS.md.
+- Headless Edge against the Windows-IIS publish output shared 1,102 folders in one submission and verified recipient listing counts, checked/disabled state, switching recipients, duplicate preservation, explicit permission changes, scoped editing, upload downgrade, and revocation. JavaScript syntax, whitespace checks, and Windows-IIS publish passed. Publish reported existing ImageSharp audit warnings.
+- The deployment script copied and hash-verified the application and preserved NAS-specific config. Backup is under `web-data\backups\20261106-003946-index-deploy`. Pinned HTTPS health returned ok, the existing-grants endpoint required sign-in, and the served picker matched the publish output byte-for-byte. The authenticated bulk workflow was tested locally; live NAS checks were HTTP and asset verification.

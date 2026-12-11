@@ -286,13 +286,13 @@ public sealed class FileSystemService(GalleryDbContext? db = null, GalleryIndexS
 
     private GalleryDbContext Database => db ?? throw new InvalidOperationException("A database context is required for configured gallery roots.");
 
-    private static IReadOnlyList<ThumbnailSourceViewModel> GetFolderCoverImages(string folderPath, string folderRelativePath)
+    internal static IReadOnlyList<ThumbnailSourceViewModel> GetFolderCoverImages(string folderPath, string folderRelativePath, int count = 4)
     {
         try
         {
             return Directory.EnumerateFiles(folderPath)
                 .Where(path => HasThumbnail(Path.GetExtension(path)) && !IsReparsePoint(path) && !IsIgnoredFileSystemEntry(path))
-                .Take(4)
+                .Take(count)
                 .Select(path =>
                 {
                     var info = new FileInfo(path);

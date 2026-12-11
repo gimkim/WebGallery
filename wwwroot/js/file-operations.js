@@ -3,6 +3,7 @@
   const base=document.body.dataset.appBase||'', batches=[];
   let activeUploads=0, renderTimer;
   const tools=()=>document.querySelector('[data-write-path]');
+  const shareId=()=>tools()?.dataset.writeShareId;
   const selected=()=>[...document.querySelectorAll('.file-select:checked')].map(x=>x.value);
   const token=()=>document.querySelector('input[name="__RequestVerificationToken"]')?.value||'';
   const nameOk=name=>name && new TextEncoder().encode(name).length<=240 && name.length<=240 && name===name.trim() && !/[<>:"/\\|?*%\x00-\x1f\x7f]/.test(name) && !name.startsWith('.') && !name.endsWith('.') && !/^(CON|PRN|AUX|NUL|CLOCK\$|CONIN\$|CONOUT\$|COM[0-9¹²³]|LPT[0-9¹²³])(?:\.|$)|^(thumbs?\.db|system volume information)$/i.test(name);
@@ -31,8 +32,10 @@
   }
   updateTrayState();
   const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
-  async function api(action,data,auth=token(),signal) {
-    const response=await fetch(base+'/Files/'+action,{method:data===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',signal,
+  async function api(action,data,auth=token(),signal,grant) {
+    const url = new URL(base + '/Files/' + action, location.href);
+    if (grant) url.searchParams.set('shareId', grant);
+    const response=await fetch(url,{method:data===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',signal,
       headers:{'Content-Type':'application/json','RequestVerificationToken':auth},body:data===undefined?undefined:JSON.stringify(data)});
     let value;try{value=await response.json();}catch{throw new Error('Session expired or server unavailable. Sign in and try again.');}
     if(!response.ok) {const error=new Error(value.error||`HTTP ${response.status}`);error.status=response.status;throw error;}return value;
@@ -48,16 +51,17 @@
       d.addEventListener('cancel',e=>{e.preventDefault();done(null);});document.body.append(d);d.showModal();if(entry)input.focus();
     });
   }
-  async function move(paths,destination,source,folder=false) {
+  async function move(paths,destination,source,folder=false,grant=shareId()) {
     if(!paths.length || paths.every(path=>path.slice(0,path.lastIndexOf('/'))===destination))return;
     if(folder&&paths.some(path=>destination===path||destination.startsWith(path+'/'))){announce('A folder cannot be moved into itself or its descendants.');return;}
     if(!await ask('Confirm move',`Move ${folder?'folder '+label(paths[0])+' and all its contents':paths.length+' file(s)'} from ${label(source)} to ${label(destination)}? Existing items will not be replaced. Links to the old location are not updated.`))return;
-    try{const result=await api('Move',{paths,destination});announce(result.error||`Moved ${result.moved.length} item(s).`);document.querySelector('#clear-selection')?.click();changed();}catch(e){announce(e.message);}
+    try{const result=await api('Move',{paths,destination},undefined,undefined,grant);announce(result.error||`Moved ${result.moved.length} item(s).`);document.querySelector('#clear-selection')?.click();changed();}catch(e){announce(e.message);}
   }
   async function chooseDestination() {
     const paths=selected(),current=tools()?.dataset.writePath;if(!paths.length||!current)return;
+    const grant = shareId();
     const d=el('dialog',null,'file-dialog move-picker'),tree=el('div',null,'folder-tree'),status=el('p','Choose a destination.');
-    let destination=current;const confirm=button('Move here',()=>{d.close();d.remove();move(paths,destination,current);});confirm.hidden=true;
+    let destination=current;const confirm=button('Move here',()=>{d.close();d.remove();move(paths,destination,current,false,grant);});confirm.hidden=true;
     d.append(el('h2','Move files to…'),tree,status,button('Cancel',()=>d.close()),confirm);document.body.append(d);d.showModal();d.addEventListener('close',()=>d.remove());
     async function branch(path,name,parent,expand=false) {
       const wrap=el('div'),row=el('div',null,'folder-tree-row'),children=el('div',null,'folder-tree-children');children.hidden=true;let loaded=false;
@@ -67,11 +71,11 @@
       row.append(toggle,pick);wrap.append(row,children);parent.append(wrap);
       async function open(force=false) {
         children.hidden=force?false:!children.hidden;toggle.textContent=children.hidden?'▸':'▾';toggle.setAttribute('aria-expanded',String(!children.hidden));
-        if(!loaded&&!children.hidden){loaded=true;try{const result=await api('Folders?path='+encodeURIComponent(path));for(const item of result.children)await branch(item.path,item.name,children,current===item.path||current.startsWith(item.path+'/'));}catch(e){loaded=false;throw e;}}
+        if(!loaded&&!children.hidden){loaded=true;try{const result=await api('Folders?path='+encodeURIComponent(path),undefined,undefined,undefined,grant);for(const item of result.children)await branch(item.path,item.name,children,current===item.path||current.startsWith(item.path+'/'));}catch(e){loaded=false;throw e;}}
       }
       if(expand)await open(true);
     }
-    try{const root=await api('Folders');await branch(root.root,root.rootName,tree,true);}catch(e){status.textContent=e.message;}
+    try{const root=await api('Folders',undefined,undefined,undefined,grant);await branch(root.root,root.rootName,tree,true);}catch(e){status.textContent=e.message;}
   }
   function render() { if(!renderTimer)renderTimer=setTimeout(()=>{renderTimer=null;draw();},80); }
   function draw() {
@@ -115,7 +119,7 @@
     try {
       if(job.cancelled||batch.cancelled)return;
       job.state='Starting';render();
-      const started=await api('Start',{path:batch.path,relativePath:job.relative,size:job.file.size},job.auth,job.controller.signal);
+      const started=await api('Start',{path:batch.path,relativePath:job.relative,size:job.file.size},job.auth,job.controller.signal,batch.grant);
       job.id=started.id;if(job.cancelled){cancel(job);return;}let offset=started.offset,retries=0;
       while(offset<job.file.size){
         if(job.cancelled||batch.cancelled)return;
@@ -137,21 +141,22 @@
     }catch(e){if(!job.cancelled){job.state='Failed';job.error=e.message;if(job.id)api('Cancel?id='+job.id,{},job.auth).catch(()=>{});}}
     finally{activeUploads--;render();}
   }
-  async function queue(files,folders,path,name) {
+  async function queue(files,folders,path,name,grant=shareId()) {
     if(!tools())return;
-    const batch={name,path,auth:token(),jobs:files.map(x=>({...x,size:x.file.size,state:'Queued',loaded:0})),cancelled:false};batches.push(batch);render();
+    const batch={name,path,grant,auth:token(),jobs:files.map(x=>({...x,size:x.file.size,state:'Queued',loaded:0})),cancelled:false};batches.push(batch);render();
     try{
       for(const item of [...files.map(x=>x.relative),...folders])if(!item.split('/').every(nameOk))throw new Error(`Invalid or reserved name: ${item}`);
       // Preserve empty directories. Existing parents are safe to merge; files never overwrite.
       for(const folder of [...new Set(folders)].sort((a,b)=>a.split('/').length-b.split('/').length)){
         if(batch.cancelled)break;const i=folder.lastIndexOf('/'),parent=i<0?path:path+'/'+folder.slice(0,i),name=folder.slice(i+1);
-        await api('EnsureUploadFolder',{path:parent,name},batch.auth);
+        await api('EnsureUploadFolder',{path:parent,name},batch.auth,undefined,batch.grant);
       }
       let cursor=0;await Promise.all(Array.from({length:2},async()=>{while(cursor<batch.jobs.length&&!batch.cancelled)await upload(batch.jobs[cursor++],batch);}));
     }catch(e){batch.error=e.message;batch.jobs.filter(x=>x.state==='Queued').forEach(x=>{x.state='Failed';x.error=e.message;});}
     batch.finished=true;render();announce(batch.cancelled?'Upload batch cancelled. Completed files were kept.':batch.error||batch.jobs.some(x=>x.state==='Failed')?'Upload batch finished with errors. See upload details.':'All uploads completed.');changed();
   }
   async function dropped(entries,fallback,path) {
+    const grant = shareId();
     const files=[],folders=[];
     async function walk(entry,prefix=''){
       if(!nameOk(entry.name))throw new Error(`Invalid or reserved name: ${entry.name}`);
@@ -160,15 +165,16 @@
       else if(entry.isDirectory){folders.push(relative);const reader=entry.createReader();for(;;){const list=await new Promise((yes,no)=>reader.readEntries(yes,no));if(!list.length)break;for(const child of list)await walk(child,relative+'/');}}
       if(files.length+folders.length>10000)throw new Error('A batch can contain at most 10,000 entries.');
     }
-    try{if(entries.length)for(const entry of entries)await walk(entry);else for(const file of fallback)files.push({file,relative:file.webkitRelativePath||file.name});await queue(files,folders,path,entries.length===1&&entries[0].isDirectory?entries[0].name:`${files.length} files`);}catch(e){announce(e.message);}
+    try{if(entries.length)for(const entry of entries)await walk(entry);else for(const file of fallback)files.push({file,relative:file.webkitRelativePath||file.name});await queue(files,folders,path,entries.length===1&&entries[0].isDirectory?entries[0].name:`${files.length} files`,grant);}catch(e){announce(e.message);}
   }
   document.addEventListener('click',async event=>{
     const action=event.target.closest('[data-file-action]')?.dataset.fileAction;if(!action||!tools())return;event.preventDefault();
     const path=tools().dataset.writePath;
+    const grant = shareId();
     if(action==='move'){await chooseDestination();return;}
     if(action==='create'){const name=await ask('Create folder',`Create a folder in ${label(path)}`,true);if(name===null)return;
-      try{if(!nameOk(name))throw new Error('Invalid or reserved folder name.');await api('CreateFolder',{path,name});announce('Folder created.');changed();}catch(e){announce(e.message);}return;}
-    if(action==='upload'){const input=el('input');input.type='file';input.multiple=true;input.onchange=()=>queue([...input.files].map(file=>({file,relative:file.name})),[],path,`${input.files.length} files`);input.click();}
+      try{if(!nameOk(name))throw new Error('Invalid or reserved folder name.');await api('CreateFolder',{path,name},undefined,undefined,grant);announce('Folder created.');changed();}catch(e){announce(e.message);}return;}
+    if(action==='upload'){const input=el('input');input.type='file';input.multiple=true;input.onchange=()=>queue([...input.files].map(file=>({file,relative:file.name})),[],path,`${input.files.length} files`,grant);input.click();}
   });
   let dragging=[],source='',highlight,draggingFolder=false,internalDrag=false;
   const dragPreview=el('div',null,'file-drag-preview');dragPreview.hidden=true;document.body.append(dragPreview);

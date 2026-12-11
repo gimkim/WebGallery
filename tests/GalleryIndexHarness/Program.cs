@@ -84,7 +84,11 @@ try
     var retryEntry=index.Pending(thumbs.Signature,20).First();index.RefreshAfterThumbnailFailure(retryEntry,true);
     using(var scope=provider.CreateScope()) {
         var saved=scope.ServiceProvider.GetRequiredService<GalleryDbContext>().GalleryIndexEntries.Single(x=>x.RootId==retryEntry.RootId&&x.PathKey==retryEntry.PathKey);
-        Check(saved.MediumRetryAfter>DateTimeOffset.UtcNow.ToUnixTimeSeconds() && saved.MediumRetryAfter<=DateTimeOffset.UtcNow.ToUnixTimeSeconds()+30,"Unchanged failure retries within30 seconds, not an hour");
+        Check(saved.MediumRetryAfter==long.MaxValue,"Unchanged failure waits for explicit retry indefinitely");
+        await GalleryIndexService.EnsureSchemaAsync(scope.ServiceProvider.GetRequiredService<GalleryDbContext>());
+        Check(index.ThumbnailFailed(new FileInfo(retryEntry.PhysicalKey),true),"Failure survives schema/startup reconciliation");
+        Check(index.RetryFailedThumbnails()>0,"Manual retry releases failed entries");
+        Check(!index.ThumbnailFailed(new FileInfo(retryEntry.PhysicalKey),true),"Manual retry clears hold");
         scope.ServiceProvider.GetRequiredService<GalleryDbContext>().GalleryIndexEntries.ExecuteUpdate(x=>x.SetProperty(e=>e.MediumRetryAfter,0L));
     }
     index.Defer(index.Pending(thumbs.Signature,20)[0]);
@@ -133,6 +137,13 @@ try
     Check(index.PendingMedium(thumbs.Signature,thumbs.MediumSignature,20).Any(x=>x.Name=="clip.mp4"),"Small-ready videos enter medium queue");
     var progress=await index.ThumbnailProgressAsync(thumbs.Signature,thumbs.MediumSignature,default);
     Check(progress[owner.Id].Total==2,"Management totals include image and video");
+    var broken = Path.Combine(root,"broken.jpg"); File.WriteAllText(broken,"not an image"); index.Refresh(rootId,"",true);
+    try { await thumbs.GetOrCreateAsync(owner.Id,broken,ThumbnailPriority.Visible,default); throw new Exception("Expected corrupt image failure"); }
+    catch (SixLabors.ImageSharp.UnknownImageFormatException) { }
+    Check(index.ThumbnailFailed(new FileInfo(broken),false),"On-demand failure held persistently");
+    try { await thumbs.GetOrCreateAsync(owner.Id,broken,ThumbnailPriority.Visible,default); throw new Exception("Expected held failure"); }
+    catch (ThumbnailFailedPendingException) { }
+    Check(index.RetryFailedThumbnails()>0 && !index.ThumbnailFailed(new FileInfo(broken),false),"Manual retry releases on-demand failure");
     Directory.Move(root, Path.Combine(temp, "offline"));
     index.Refresh(rootId, "", true);
     Check(index.Read(owner, logical)!.Count >= 3, "Unavailable root must preserve prior index");
